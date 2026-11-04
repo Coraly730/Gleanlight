@@ -462,38 +462,49 @@ export function drawBag(ctx, game, hover) {
 
 // ---------- 工作台 ----------
 
-function recipeRect(index) {
-  const { x, y, width, padding, recipeHeight } = UI.sheet;
+const RECIPE_GAP = 4;
+const recipeTop = () => UI.sheet.y + UI.sheet.padding + 24;
+
+// 工作台一次放得下幾列；配方比這個多時清單跟著游標捲動。
+export function benchVisibleRows() {
+  const { y, height, padding, recipeHeight } = UI.sheet;
+  return Math.floor((y + height - padding - recipeTop() + RECIPE_GAP) / (recipeHeight + RECIPE_GAP));
+}
+
+// slot 是畫面上的第幾列（已扣掉捲動）。
+function recipeRect(slot) {
+  const { x, width, padding, recipeHeight } = UI.sheet;
   return {
     x: x + padding,
-    y: y + padding + 24 + index * (recipeHeight + 4),
+    y: recipeTop() + slot * (recipeHeight + RECIPE_GAP),
     width: width - padding * 2,
     height: recipeHeight
   };
 }
 
-export function recipeAt(point, count) {
-  for (let index = 0; index < count; index++) {
-    if (inside(point, recipeRect(index))) return index;
+// 回傳點到的配方編號（含捲動），沒有時回傳 -1。
+export function recipeAt(point, count, scroll = 0) {
+  for (let slot = 0; slot < benchVisibleRows(); slot++) {
+    if (scroll + slot < count && inside(point, recipeRect(slot))) return scroll + slot;
   }
   return -1;
 }
 
-function drawRecipe(ctx, state, recipe, index, active, armed) {
-  const { x, y, width, height } = recipeRect(index);
+function drawRecipe(ctx, state, recipe, slot, active, armed) {
+  const { x, y, width, height } = recipeRect(slot);
   const done = isCompleted(state, recipe);
   const ready = !done && hasMaterials(state, recipe);
   roundedRect(ctx, x, y, width, height, 5, COLORS.panelLight);
   if (active) strokeRounded(ctx, x, y, width, height, 5, COLORS.selected, 1.25);
-  label(ctx, recipe.name, x + 10, y + 12, 11, active ? COLORS.selected : COLORS.text, 'left', 'bold');
-  label(ctx, recipe.note, x + 110, y + 12, 9, COLORS.textDim);
+  label(ctx, recipe.name, x + 10, y + 9, 10, active ? COLORS.selected : COLORS.text, 'left', 'bold');
+  label(ctx, recipe.note, x + 100, y + 9, 8, COLORS.textDim);
   const materials = Object.entries(recipe.materials).map(([id, qty]) =>
     `${itemName(id)} ${state.inventory[id] ?? 0}/${qty}`
   ).join('、');
-  label(ctx, materials, x + 10, y + 28, 10, ready ? COLORS.text : COLORS.textDim);
+  label(ctx, materials, x + 10, y + 20, 9, ready ? COLORS.text : COLORS.textDim);
   const waiting = ready ? '可以製作' : '材料不足';
   const status = armed ? '再按一次確定' : done ? '已完成' : waiting;
-  label(ctx, status, x + width - 10, y + height / 2, 10, ready ? COLORS.selected : COLORS.textDim, 'right', armed ? 'bold' : 'normal');
+  label(ctx, status, x + width - 10, y + height / 2, 9, ready ? COLORS.selected : COLORS.textDim, 'right', armed ? 'bold' : 'normal');
 }
 
 export function drawBench(ctx, state, bench) {
@@ -504,10 +515,14 @@ export function drawBench(ctx, state, bench) {
   if (recipes.length === 0) {
     label(ctx, '還不知道任何配方，完成精靈的委託就會學到。', VIEW_WIDTH / 2, y + height / 2, 11, COLORS.textDim, 'center');
   }
-  recipes.forEach((recipe, index) => {
-    const active = index === bench.cursor;
-    drawRecipe(ctx, state, recipe, index, active, active && bench.armed);
+  const rows = benchVisibleRows();
+  const scroll = bench.scroll ?? 0;
+  recipes.slice(scroll, scroll + rows).forEach((recipe, slot) => {
+    const active = scroll + slot === bench.cursor;
+    drawRecipe(ctx, state, recipe, slot, active, active && bench.armed);
   });
+  if (scroll > 0) label(ctx, '▲', VIEW_WIDTH / 2, recipeTop() - 6, 7, COLORS.textDim, 'center');
+  if (scroll + rows < recipes.length) label(ctx, '▼ 還有更多', VIEW_WIDTH / 2, y + height - 8, 7, COLORS.textDim, 'center');
 }
 
 // ---------- 懸停說明 ----------

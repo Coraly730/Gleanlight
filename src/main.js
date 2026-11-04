@@ -10,7 +10,7 @@ import {
   anyPressed, clearHeld, endTick, getClicks, getHover, getReleases, initInput, isHeld, isMouseHeld, wasPressed
 } from './input.js';
 import {
-  bagCellAt, dialogPage, drawAchievement, drawBag, drawBench, drawDialog, drawHud, drawPauseMenu,
+  bagCellAt, benchVisibleRows, dialogPage, drawAchievement, drawBag, drawBench, drawDialog, drawHud, drawPauseMenu,
   drawRegionBanner, drawSaves, drawStartScreen, drawTravelFade,
   drawToast, drawTooltip, hotbarSlotAt, isOverHud, menuItemAt, recipeAt, saveRowAt, trackerHeaderAt
 } from './render/ui.js';
@@ -607,7 +607,7 @@ function act(repeat, target = facingTile(game.state.player)) {
     return;
   }
   if (result?.bench) {
-    game.bench = { cursor: 0, armed: false };
+    game.bench = { cursor: 0, scroll: 0, armed: false };
     return;
   }
   if (result?.dialog) {
@@ -697,9 +697,12 @@ function updateBench() {
   const previous = bench.cursor;
   if (wasPressed('ArrowUp', 'KeyW')) bench.cursor = (bench.cursor + count - 1) % count;
   if (wasPressed('ArrowDown', 'KeyS')) bench.cursor = (bench.cursor + 1) % count;
-  const clicked = getClicks().map((click) => recipeAt(click, count)).find((index) => index >= 0);
+  const clicked = getClicks().map((click) => recipeAt(click, count, bench.scroll)).find((index) => index >= 0);
   if (clicked !== undefined) bench.cursor = clicked;
   if (bench.cursor !== previous) bench.armed = false;
+  // 配方多於一頁時，清單跟著游標捲動。
+  const rows = benchVisibleRows();
+  bench.scroll = Math.min(Math.max(bench.scroll, bench.cursor - rows + 1), bench.cursor);
   if (clicked === undefined && !wasPressed('Space', 'Enter', 'KeyE')) return;
 
   // 製作會用掉素材，第一次按只是選定，同一項再按一次才真的做。
