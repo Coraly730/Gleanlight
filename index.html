@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>拾光森林：最後的守林人</title>
+  <style>
+    html, body { height: 100%; margin: 0; background: #0f2420; }
+    body { display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    canvas { display: block; }
+    dialog {
+      width: min(440px, calc(100vw - 32px)); box-sizing: border-box; padding: 16px;
+      border: none; border-radius: 10px; background: #16322c; color: #ece7da;
+      font-family: "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", sans-serif;
+    }
+    dialog::backdrop { background: rgba(20, 26, 24, 0.6); }
+    dialog h2 { margin: 0 0 6px; font-size: 16px; color: #f2e6c2; }
+    dialog p { margin: 0 0 10px; font-size: 13px; line-height: 1.5; color: #c4c1b5; }
+    dialog p.error { color: #dfa27c; min-height: 1.5em; margin: 8px 0 0; }
+    dialog textarea {
+      width: 100%; height: 130px; box-sizing: border-box; padding: 8px; resize: none;
+      border: none; border-radius: 6px; background: #0f2420; color: #ece7da;
+      font: 12px/1.4 Consolas, monospace; word-break: break-all;
+    }
+    dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+    dialog button {
+      padding: 6px 14px; border: none; border-radius: 6px; font: inherit; font-size: 13px;
+      background: #2f5248; color: #ece7da; cursor: pointer;
+    }
+    dialog button.primary { background: #e6cf85; color: #0f2420; }
+    dialog button:focus-visible { outline: 2px solid #f2e6c2; outline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <dialog id="save-dialog">
+    <h2 id="save-title"></h2>
+    <p id="save-note"></p>
+    <textarea id="save-code" spellcheck="false" aria-labelledby="save-title"></textarea>
+    <p id="save-error" class="error" role="alert"></p>
+    <div class="actions">
+      <button id="save-close" type="button">關閉</button>
+      <button id="save-confirm" type="button" class="primary"></button>
+    </div>
+  </dialog>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
