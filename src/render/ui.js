@@ -15,6 +15,7 @@ import { formatClock, isNight, isSpiritPresent } from '../systems/time.js';
 import { tutorialStep } from '../systems/tutorial.js';
 import { TUTORIAL } from '../data/story.js';
 import { drawForestBackdrop } from './ambience.js';
+import { drawScroll } from './scroll.js';
 import { circle, line, polygon, roundedRect, text } from './shapes.js';
 
 export const label = (ctx, content, x, y, size, color = COLORS.text, align = 'left', weight = 'normal') =>
@@ -395,7 +396,7 @@ export function sheet(ctx, title) {
 
 const bagRows = () => BAG_SIZE / UI.bag.cols;
 
-function bagRect() {
+export function bagRect() {
   const { cols, cell, gap, top, padding, header, footer } = UI.bag;
   const width = cols * cell + (cols - 1) * gap + padding * 2;
   const height = header + footer + bagRows() * cell + (bagRows() - 1) * gap + padding * 2;
@@ -462,36 +463,37 @@ export function drawBag(ctx, game, hover) {
 
 // ---------- 工作台 ----------
 
+// 選單類畫面（工作台、圖鑑、存檔、說明）共用的面板範圍，點在外面就關閉。
+export const sheetRect = () => ({ x: UI.sheet.x, y: UI.sheet.y, width: UI.sheet.width, height: UI.sheet.height });
+
 const RECIPE_GAP = 4;
-const recipeTop = () => UI.sheet.y + UI.sheet.padding + 24;
+export const RECIPE_STEP = UI.sheet.recipeHeight + RECIPE_GAP;
 
-// 工作台一次放得下幾列；配方比這個多時清單跟著游標捲動。
-export function benchVisibleRows() {
-  const { y, height, padding, recipeHeight } = UI.sheet;
-  return Math.floor((y + height - padding - recipeTop() + RECIPE_GAP) / (recipeHeight + RECIPE_GAP));
+// 工作台的配方清單範圍（不含右邊的拉桿）。
+export function benchView() {
+  const { x, y, width, height, padding } = UI.sheet;
+  const top = y + padding + 24;
+  return { x: x + padding, y: top, width: width - padding * 2 - UI.scroll.barGap - UI.scroll.barWidth - 2, height: y + height - padding - top };
 }
 
-// slot 是畫面上的第幾列（已扣掉捲動）。
-function recipeRect(slot) {
-  const { x, width, padding, recipeHeight } = UI.sheet;
-  return {
-    x: x + padding,
-    y: recipeTop() + slot * (recipeHeight + RECIPE_GAP),
-    width: width - padding * 2,
-    height: recipeHeight
-  };
+export const benchContentHeight = (count) => Math.max(0, count * RECIPE_STEP - RECIPE_GAP);
+
+// 回傳點到的配方編號，offset 是清單往上捲了多少；沒點到時回傳 -1。
+export function recipeAt(point, count, offset) {
+  const view = benchView();
+  if (!inside(point, view)) return -1;
+  const local = point.y - view.y + offset;
+  const index = Math.floor(local / RECIPE_STEP);
+  return index < count && local - index * RECIPE_STEP < UI.sheet.recipeHeight ? index : -1;
 }
 
-// 回傳點到的配方編號（含捲動），沒有時回傳 -1。
-export function recipeAt(point, count, scroll = 0) {
-  for (let slot = 0; slot < benchVisibleRows(); slot++) {
-    if (scroll + slot < count && inside(point, recipeRect(slot))) return scroll + slot;
-  }
-  return -1;
+function recipeRect(index, offset) {
+  const view = benchView();
+  return { x: view.x, y: view.y + index * RECIPE_STEP - offset, width: view.width, height: UI.sheet.recipeHeight };
 }
 
-function drawRecipe(ctx, state, recipe, slot, active, armed) {
-  const { x, y, width, height } = recipeRect(slot);
+function drawRecipe(ctx, state, recipe, index, offset, active, armed) {
+  const { x, y, width, height } = recipeRect(index, offset);
   const done = isCompleted(state, recipe);
   const ready = !done && hasMaterials(state, recipe);
   roundedRect(ctx, x, y, width, height, 5, COLORS.panelLight);
@@ -515,14 +517,12 @@ export function drawBench(ctx, state, bench) {
   if (recipes.length === 0) {
     label(ctx, '還不知道任何配方，完成精靈的委託就會學到。', VIEW_WIDTH / 2, y + height / 2, 11, COLORS.textDim, 'center');
   }
-  const rows = benchVisibleRows();
-  const scroll = bench.scroll ?? 0;
-  recipes.slice(scroll, scroll + rows).forEach((recipe, slot) => {
-    const active = scroll + slot === bench.cursor;
-    drawRecipe(ctx, state, recipe, slot, active, active && bench.armed);
+  drawScroll(ctx, bench.scroll, benchView(), benchContentHeight(recipes.length), (_, offset) => {
+    recipes.forEach((recipe, index) => {
+      const active = index === bench.cursor;
+      drawRecipe(ctx, state, recipe, index, offset, active, active && bench.armed);
+    });
   });
-  if (scroll > 0) label(ctx, '▲', VIEW_WIDTH / 2, recipeTop() - 6, 7, COLORS.textDim, 'center');
-  if (scroll + rows < recipes.length) label(ctx, '▼ 還有更多', VIEW_WIDTH / 2, y + height - 8, 7, COLORS.textDim, 'center');
 }
 
 // ---------- 懸停說明 ----------
@@ -566,7 +566,7 @@ function saveRowRect(column, row) {
   const columnWidth = (width - padding * 2 - columnGap) / 2;
   return {
     x: x + padding + column * (columnWidth + columnGap),
-    y: y + padding + 44 + row * (rowHeight + gap),
+    y: y + padding + 40 + row * (rowHeight + gap),
     width: columnWidth,
     height: rowHeight
   };
@@ -602,29 +602,52 @@ function drawSaveRow(ctx, saves, column, row) {
   } else if (!entry.usable) {
     label(ctx, '版本不符，無法讀取', x + 26, y + height / 2, 10, COLORS.textDim);
   } else {
-    label(ctx, `第 ${entry.day} 天　${formatClock(entry.minutes)}`, x + 26, y + 14, 11, COLORS.text, 'left', 'bold');
-    label(ctx, `${REGIONS[entry.region].name}　復甦 ${entry.restore}%`, x + 26, y + 31, 9, COLORS.textDim);
-    label(ctx, formatSavedAt(entry.savedAt), x + width - 8, y + 14, 8, COLORS.textDim, 'right');
+    label(ctx, `第 ${entry.day} 天　${formatClock(entry.minutes)}`, x + 26, y + 12, 11, COLORS.text, 'left', 'bold');
+    label(ctx, `${REGIONS[entry.region].name}　復甦 ${entry.restore}%`, x + 26, y + 27, 9, COLORS.textDim);
+    label(ctx, formatSavedAt(entry.savedAt), x + width - 8, y + 12, 8, COLORS.textDim, 'right');
   }
   if (active && saves.armed) {
-    label(ctx, saves.mode === 'save' ? '再按一次覆蓋' : '再按一次讀取', x + width - 8, y + 31, 9, COLORS.selected, 'right', 'bold');
+    label(ctx, saves.mode === 'save' ? '再按一次覆蓋' : '再按一次讀取', x + width - 8, y + 27, 9, COLORS.selected, 'right', 'bold');
   }
   ctx.globalAlpha = 1;
 }
 
-export function drawSaves(ctx, saves) {
+// 存檔畫面底下的按鈕（遊戲中才有）：匯出、匯入存檔碼。
+export const SAVE_BUTTONS = ['匯出存檔碼', '匯入存檔碼'];
+
+export function saveButtonRect(index) {
   const { x, y, width, height, padding } = UI.sheet;
+  const buttonWidth = 120;
+  const gap = 12;
+  const total = buttonWidth * SAVE_BUTTONS.length + gap * (SAVE_BUTTONS.length - 1);
+  return { x: x + (width - total) / 2 + index * (buttonWidth + gap), y: y + height - padding - 20, width: buttonWidth, height: 20 };
+}
+
+export function saveButtonAt(point) {
+  return SAVE_BUTTONS.findIndex((_, index) => inside(point, saveButtonRect(index)));
+}
+
+export function drawSaves(ctx, saves) {
+  const { x, y, width, padding } = UI.sheet;
   sheet(ctx, saves.mode === 'save' ? '存檔' : '讀取存檔');
   label(ctx, 'Esc 返回', x + width - padding, y + padding + 2, 9, COLORS.textDim, 'right');
+  const note = saves.mode === 'save' ? '選一格手動存檔，隨時都能存' : '自動存檔每 3 分鐘和睡覺時寫入最舊的一格';
+  label(ctx, note, x + width / 2, y + padding + 2, 9, COLORS.textDim, 'center');
   ['手動存檔', '自動存檔'].forEach((title, column) => {
     const rect = saveRowRect(column, 0);
     label(ctx, title, rect.x, rect.y - 10, 10, COLORS.selected, 'left', 'bold');
   });
-  const note = saves.mode === 'save' ? '選一格手動存檔，隨時都能存' : '自動存檔每 3 分鐘和睡覺時寫入最舊的一格';
-  label(ctx, note, x + width / 2, y + height - padding + 2, 9, COLORS.textDim, 'center');
   for (let column = 0; column < 2; column++) {
     for (let row = 0; row < SAVE_SLOTS; row++) drawSaveRow(ctx, saves, column, row);
   }
+  if (!saves.buttons) return;
+  SAVE_BUTTONS.forEach((text, index) => {
+    const rect = saveButtonRect(index);
+    const active = saves.row === SAVE_SLOTS && saves.column === index;
+    roundedRect(ctx, rect.x, rect.y, rect.width, rect.height, 5, COLORS.panelLight);
+    if (active) strokeRounded(ctx, rect.x, rect.y, rect.width, rect.height, 5, COLORS.selected, 1.25);
+    label(ctx, text, rect.x + rect.width / 2, rect.y + rect.height / 2, 10, active ? COLORS.selected : COLORS.text, 'center');
+  });
 }
 
 function menuItemRect(index, menu) {
@@ -634,6 +657,19 @@ function menuItemRect(index, menu) {
     y: (menu.top ?? UI.menu.top) + index * (itemHeight + gap),
     width: itemWidth,
     height: itemHeight
+  };
+}
+
+// 選單項目合起來的範圍再往外留一點邊，點在外面就關閉選單。
+export function menuBounds(menu) {
+  const first = menuItemRect(0, menu);
+  const last = menuItemRect(menu.items.length - 1, menu);
+  const margin = 12;
+  return {
+    x: first.x - margin,
+    y: first.y - margin,
+    width: first.width + margin * 2,
+    height: last.y + last.height - first.y + margin * 2
   };
 }
 

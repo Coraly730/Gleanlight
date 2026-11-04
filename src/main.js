@@ -7,14 +7,16 @@ import {
 } from './config.js';
 import { cycleVolume, getVolume, initAudio, playSfx, setMood } from './audio.js';
 import {
-  anyPressed, clearHeld, endTick, getClicks, getHover, getReleases, initInput, isHeld, isMouseHeld, wasPressed
+  anyPressed, clearHeld, endTick, getClicks, getHover, getReleases, getWheel, initInput, isHeld, isMouseHeld, wasPressed
 } from './input.js';
+import { createScroll, revealRange, updateScroll } from './render/scroll.js';
 import {
-  bagCellAt, benchVisibleRows, dialogPage, drawAchievement, drawBag, drawBench, drawDialog, drawHud, drawPauseMenu,
+  RECIPE_STEP, bagCellAt, bagRect, benchContentHeight, benchView, dialogPage, inside, menuBounds,
+  saveButtonAt, sheetRect, drawAchievement, drawBag, drawBench, drawDialog, drawHud, drawPauseMenu,
   drawRegionBanner, drawSaves, drawStartScreen, drawTravelFade,
   drawToast, drawTooltip, hotbarSlotAt, isOverHud, menuItemAt, recipeAt, saveRowAt, trackerHeaderAt
 } from './render/ui.js';
-import { codexRowAt, codexTabAt, drawCodex } from './render/codex.js';
+import { codexContentHeight, codexListView, codexRowAt, codexTabAt, drawCodex } from './render/codex.js';
 import { drawEndingCard, drawPrologue } from './render/story.js';
 import { drawWorld, screenToTile } from './render/world.js';
 import { isDialogOpen, openExportDialog, openImportDialog } from './saveDialog.js';
@@ -146,6 +148,20 @@ function showToast(message) {
   game.toast = { message, seconds: UI.toastSeconds };
 }
 
+// 捲動清單這一步需要的滑鼠狀態。
+function scrollInput() {
+  return {
+    press: getClicks()[0] ?? null,
+    release: getReleases()[0] ?? null,
+    hover: getHover(),
+    held: isMouseHeld(),
+    wheel: getWheel()
+  };
+}
+
+// 這一步在面板外面按了一下：工作台、圖鑑、存檔、說明都用這個關閉。
+const pressedOutside = (rect) => getClicks().some((click) => !inside(click, rect));
+
 function enterPlay(state) {
   game.state = state;
   game.hud = { slot: 0 };
@@ -264,12 +280,12 @@ function endingCardLines() {
 // ---------- 圖鑑 ----------
 
 function openCodex() {
-  game.codex = { tab: 0, cursor: 0, scroll: 0 };
+  game.codex = { tab: 0, cursor: 0, scroll: createScroll() };
 }
 
 function updateCodex() {
   const { codex, state } = game;
-  if (wasPressed('Escape', 'KeyC', 'Tab')) {
+  if (wasPressed('Escape', 'KeyC', 'Tab') || pressedOutside(sheetRect())) {
     game.codex = null;
     return;
   }
@@ -281,19 +297,23 @@ function updateCodex() {
   const clickedTab = clicks.map(codexTabAt).find((index) => index >= 0);
   if (clickedTab !== undefined) tab = clickedTab;
   if (tab !== codex.tab) {
-    Object.assign(codex, { tab, cursor: 0, scroll: 0 });
+    Object.assign(codex, { tab, cursor: 0, scroll: createScroll() });
     playSfx('select');
     return;
   }
   const entries = CODEX_TABS[codex.tab].entries(state);
+  const view = codexListView();
+  const contentHeight = codexContentHeight(entries.length);
+  const tap = updateScroll(codex.scroll, view, contentHeight, scrollInput());
   const before = codex.cursor;
   if (wasPressed('ArrowUp', 'KeyW')) codex.cursor = (codex.cursor + entries.length - 1) % entries.length;
   if (wasPressed('ArrowDown', 'KeyS')) codex.cursor = (codex.cursor + 1) % entries.length;
-  const clickedRow = clicks.map((click) => codexRowAt(click, codex, entries.length)).find((index) => index >= 0);
-  const reread = clickedRow !== undefined && clickedRow === codex.cursor;
-  if (clickedRow !== undefined) codex.cursor = clickedRow;
-  const visible = UI.codex.visibleRows;
-  codex.scroll = Math.min(Math.max(codex.scroll, codex.cursor - visible + 1), codex.cursor);
+  if (codex.cursor !== before) {
+    revealRange(codex.scroll, view, contentHeight, codex.cursor * UI.codex.rowHeight, UI.codex.rowHeight);
+  }
+  const clickedRow = tap ? codexRowAt(tap, codex.scroll.offset, entries.length) : -1;
+  const reread = clickedRow >= 0 && clickedRow === codex.cursor;
+  if (clickedRow >= 0) codex.cursor = clickedRow;
   if (codex.cursor !== before) playSfx('select');
   // 聽過的小故事和結局可以重看：選好後按空白鍵，或再點一次。
   const entry = entries[codex.cursor];
@@ -348,25 +368,39 @@ function updateMenu(menu) {
 
 // ---------- 存檔畫面 ----------
 
+// 遊戲中打開的存檔畫面底下有匯出、匯入存檔碼的按鈕；開始畫面的沒有（匯入在開始選單裡）。
 function openSaves(mode) {
-  game.saves = { mode, column: 0, row: 0, armed: false, list: listSaves() };
+  game.saves = { mode, column: 0, row: 0, armed: false, list: listSaves(), buttons: game.scene === 'play' };
 }
 
+const SAVE_BUTTON_ACTIONS = [() => openExport(), () => openImport()];
+
 // 存到有資料的格子、讀取存檔都要按兩次確定；存到空格直接存。
+// 鍵盤：格子下面多一列按鈕（row 等於 SAVE_SLOTS），左右切換。
 function updateSaves() {
   const { saves } = game;
-  if (wasPressed('Escape')) {
+  if (wasPressed('Escape') || pressedOutside(sheetRect())) {
     game.saves = null;
     return;
   }
+  const rows = SAVE_SLOTS + (saves.buttons ? 1 : 0);
   const before = `${saves.column},${saves.row}`;
-  if (wasPressed('ArrowUp', 'KeyW')) saves.row = (saves.row + SAVE_SLOTS - 1) % SAVE_SLOTS;
-  if (wasPressed('ArrowDown', 'KeyS')) saves.row = (saves.row + 1) % SAVE_SLOTS;
-  if (saves.mode === 'load' && wasPressed('ArrowLeft', 'KeyA', 'ArrowRight', 'KeyD')) saves.column = 1 - saves.column;
+  if (wasPressed('ArrowUp', 'KeyW')) saves.row = (saves.row + rows - 1) % rows;
+  if (wasPressed('ArrowDown', 'KeyS')) saves.row = (saves.row + 1) % rows;
+  const onButtons = saves.row === SAVE_SLOTS;
+  if ((saves.mode === 'load' || onButtons) && wasPressed('ArrowLeft', 'KeyA', 'ArrowRight', 'KeyD')) saves.column = 1 - saves.column;
+  // 存檔模式不能存到自動存檔那一欄，從按鈕列回到格子時拉回手動那一欄。
+  if (!onButtons && saves.mode === 'save') saves.column = 0;
+  const button = saves.buttons ? getClicks().map(saveButtonAt).find((index) => index >= 0) : undefined;
+  if (button !== undefined) Object.assign(saves, { row: SAVE_SLOTS, column: button });
   const clicked = getClicks().map(saveRowAt).find((spot) => spot && (saves.mode === 'load' || spot.column === 0));
   if (clicked) Object.assign(saves, { column: clicked.column, row: clicked.row });
   if (`${saves.column},${saves.row}` !== before) saves.armed = false;
-  if (!clicked && !wasPressed('Space', 'Enter', 'KeyE')) return;
+  if (!clicked && button === undefined && !wasPressed('Space', 'Enter', 'KeyE')) return;
+  if (saves.row === SAVE_SLOTS) {
+    SAVE_BUTTON_ACTIONS[saves.column]();
+    return;
+  }
 
   const kind = saves.column === 0 ? 'manual' : 'auto';
   const entry = saves.list[kind][saves.row];
@@ -463,8 +497,7 @@ function openPauseMenu() {
     { label: '圖鑑與成就', action: () => { closePauseMenu(); openCodex(); } },
     { label: '設定', action: openSettings },
     { label: '說明', action: openHelpMenu },
-    { label: '匯出存檔碼', action: openExport },
-    { label: '匯入存檔碼', action: openImport }
+    { label: '返回主畫面', action: returnToTitle }
   ];
   if (tutorialStep(game.state)) {
     items.push({ label: '跳過教學', action: () => {
@@ -474,6 +507,15 @@ function openPauseMenu() {
     } });
   }
   game.menu = { top: UI.pauseMenuTop, cursor: 0, help: null, items };
+}
+
+// 回到開始畫面前先自動存檔，今天到目前為止的進度不會消失。
+function returnToTitle() {
+  const saved = autoSave(game.state);
+  game.menu = null;
+  game.scene = 'start';
+  openMainMenu();
+  game.start.notice = saved ? '已自動存檔' : '自動存檔失敗，這個瀏覽器可能封鎖了本機儲存';
 }
 
 function beginSleep(message) {
@@ -607,7 +649,7 @@ function act(repeat, target = facingTile(game.state.player)) {
     return;
   }
   if (result?.bench) {
-    game.bench = { cursor: 0, scroll: 0, armed: false };
+    game.bench = { cursor: 0, scroll: createScroll(), armed: false };
     return;
   }
   if (result?.dialog) {
@@ -650,7 +692,9 @@ function mousePointer(view) {
 
 // 點地上的格子：在可及範圍內就轉向那格並動作；從那一下開始按住拖過其他格子會連續作業。
 function updateMouse() {
-  const click = getClicks().find((point) => !isOverHud(point, game.state, game.ui.trackerOpen));
+  // 畫布外黑邊的點擊只用來關閉選單，不會點到地面。
+  const onScreen = (point) => point.x >= 0 && point.x < VIEW_WIDTH && point.y >= 0 && point.y < VIEW_HEIGHT;
+  const click = getClicks().find((point) => onScreen(point) && !isOverHud(point, game.state, game.ui.trackerOpen));
   if (click) {
     const tile = screenToTile(game.state, game.state.player, click);
     if (!withinReach(game.state.player, tile)) {
@@ -688,22 +732,24 @@ function updateDialog() {
 function updateBench() {
   const { bench, state } = game;
   const recipes = knownRecipes(state);
-  if (wasPressed('Escape')) {
+  if (wasPressed('Escape') || pressedOutside(sheetRect())) {
     game.bench = null;
     return;
   }
   if (recipes.length === 0) return;
   const count = recipes.length;
+  const view = benchView();
+  const contentHeight = benchContentHeight(count);
+  // 點一下（放開時沒拖動）才算選配方，拖動清單捲動時不會誤做東西。
+  const tap = updateScroll(bench.scroll, view, contentHeight, scrollInput());
   const previous = bench.cursor;
   if (wasPressed('ArrowUp', 'KeyW')) bench.cursor = (bench.cursor + count - 1) % count;
   if (wasPressed('ArrowDown', 'KeyS')) bench.cursor = (bench.cursor + 1) % count;
-  const clicked = getClicks().map((click) => recipeAt(click, count, bench.scroll)).find((index) => index >= 0);
-  if (clicked !== undefined) bench.cursor = clicked;
+  if (bench.cursor !== previous) revealRange(bench.scroll, view, contentHeight, bench.cursor * RECIPE_STEP, UI.sheet.recipeHeight);
+  const clicked = tap ? recipeAt(tap, count, bench.scroll.offset) : -1;
+  if (clicked >= 0) bench.cursor = clicked;
   if (bench.cursor !== previous) bench.armed = false;
-  // 配方多於一頁時，清單跟著游標捲動。
-  const rows = benchVisibleRows();
-  bench.scroll = Math.min(Math.max(bench.scroll, bench.cursor - rows + 1), bench.cursor);
-  if (clicked === undefined && !wasPressed('Space', 'Enter', 'KeyE')) return;
+  if (clicked < 0 && !wasPressed('Space', 'Enter', 'KeyE')) return;
 
   // 製作會用掉素材，第一次按只是選定，同一項再按一次才真的做。
   const recipe = recipes[bench.cursor];
@@ -768,6 +814,11 @@ function updateBag() {
     return;
   }
   const press = getClicks()[0];
+  // 手上沒拿東西時，點背包和快捷列以外的地方就關閉背包。
+  if (press && !game.drag && !inside(press, bagRect()) && hotbarSlotAt(press) < 0) {
+    game.bagOpen = false;
+    return;
+  }
   if (press) {
     if (game.drag) {
       dropCarried(press);
@@ -794,7 +845,8 @@ function updatePauseMenu() {
     if (wasPressed('Escape', 'Space', 'Enter', 'KeyE') || getClicks().length > 0) menu.help = null;
     return;
   }
-  if (wasPressed('Escape')) {
+  // 點選項以外的地方等於 Esc：子選單回上一層，主選單關閉。
+  if (wasPressed('Escape') || pressedOutside(menuBounds(menu))) {
     if (menu.parent) game.menu = menu.parent;
     else closePauseMenu();
   } else {

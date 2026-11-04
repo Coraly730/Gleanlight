@@ -164,7 +164,7 @@ export const UI = {
   energyBar: { height: 24, inset: 6 },
   tracker: { header: 16, lineHeight: 12, padding: 4 },
   bag: { cols: 9, cell: 34, gap: 4, top: 46, padding: 14, header: 24, footer: 16, dragThreshold: 6 },
-  saves: { rowHeight: 44, gap: 4, columnGap: 12 },
+  saves: { rowHeight: 38, gap: 4, columnGap: 12 },
   hotbar: { slotSize: 30, gap: 4 },
   toastSeconds: 2.5,
   toastFadeSeconds: 0.4,
@@ -174,6 +174,7 @@ export const UI = {
   dialog: { height: 112, padding: 14, size: 12, lineHeight: 19 },
   tooltip: { width: 168, padding: 8, nameSize: 10, size: 9, lineHeight: 13, offset: 10 },
   sheet: { x: 32, y: 24, width: 576, height: 312, padding: 16, rowHeight: 15, recipeHeight: 28 },
+  scroll: { barWidth: 4, barGap: 5, minThumb: 16, dragThreshold: 4, wheelScale: 0.5 },
   codex: { tabHeight: 20, listWidth: 196, rowHeight: 18, visibleRows: 12 },
   tutorial: { width: 300, padding: 7, size: 9, lineHeight: 12 },
   frame: { inset: 7, band: 12, patternStep: 16, cornerSize: 26 }

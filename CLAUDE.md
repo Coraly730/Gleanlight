@@ -57,7 +57,7 @@ SPEC.md 沒寫清楚、開發時自行決定的事項，改動前先跟 Coral �
 - **解析度**：640×360 是邏輯座標，canvas 依實際像素放大後用向量重畫，不是把小圖放大，否則中文糊到看不清楚。
 - **等角畫面**：Coral 選了菱形格（isometric）。格子 48×24（`ISO`），方格 +x 往畫面右下、+y 往左下。地面先畫成一張離屏大圖；水波、土地、採集點、目標框是地面層；牆、床、工作台、樹、石頭、作物、裝置、角色依 `x + y` 由後往前畫，同深度再依畫面 x。擋在角色前方附近的高物件畫成半透明。精靈和飄浮光點畫在夜晚濾鏡之上，所以精靈一律在最上層。光斑與地面上的圓都用 `groundEllipse` 壓成 2:1 橢圓。
 - **起床位置**：睡覺後站在出生點、面向門，不面向床，避免連按空白鍵又睡一天。
-- **新增檔案**：`src/systems/player.js`（移動、碰撞、互動分派），SPEC 的檔案清單沒有放這些邏輯的位置。`src/systems/items.js`（物品名稱、顏色、種類、背包排序）。`src/systems/blessing.js`（光斑位置與祝福判定）。`src/systems/random.js`（依日期的固定亂數）。`src/data/tools.js`（工具名稱與各等級說明）。`src/saveDialog.js`（存檔碼對話框）。`src/render/ambience.js`（光束、暗角、光點、開始畫面背景）。`src/data/help.js`（Esc 選單的說明文字）。`.claude/launch.json` 是預覽用的伺服器設定。第 4 週：`src/data/story.js`（序章、教學、結局文字）、`src/data/achievements.js`、`src/systems/stats.js`（累計數字、圖鑑登錄）、`src/systems/tutorial.js`、`src/systems/ending.js`（結局條件、拼圖數）、`src/systems/codex.js`、`src/systems/achievements.js`、`src/render/codex.js`、`src/render/story.js`、`.gitignore`。
+- **新增檔案**：`src/systems/player.js`（移動、碰撞、互動分派），SPEC 的檔案清單沒有放這些邏輯的位置。`src/systems/items.js`（物品名稱、顏色、種類、背包排序）。`src/systems/blessing.js`（光斑位置與祝福判定）。`src/systems/random.js`（依日期的固定亂數）。`src/data/tools.js`（工具名稱與各等級說明）。`src/saveDialog.js`（存檔碼對話框）。`src/render/ambience.js`（光束、暗角、光點、開始畫面背景）。`src/data/help.js`（Esc 選單的說明文字）。`.claude/launch.json` 是預覽用的伺服器設定。第 4 週：`src/data/story.js`（序章、教學、結局文字）、`src/data/achievements.js`、`src/systems/stats.js`（累計數字、圖鑑登錄）、`src/systems/tutorial.js`、`src/systems/ending.js`（結局條件、拼圖數）、`src/systems/codex.js`、`src/systems/achievements.js`、`src/render/codex.js`、`src/render/story.js`、`.gitignore`。之後：`src/render/scroll.js`（捲動清單）。
 - **畫風**：Coral 給了參考圖，方向是青綠森林、發光感、白色細線裝飾框。只取氛圍，不複製該圖的畫面或文字。大面積柔和圖層（地面、光束、暗角、開始畫面背景）先畫到離屏 canvas，每幀貼圖；1080p 每幀約 4ms。飄浮光點固定在地圖座標上隨地面捲動，從地面升起後淡出；光束仍是畫面層，只有輕微視差。
 - **存檔版本**：第 2 週狀態多了採集點、配方、精靈欄位，`SAVE_VERSION` 改成 2；試玩後改版加了快捷列內容、生長分鐘、祝福、願望，改成 3；再加背包格子並改成 10 格存檔，改成 4，key 也換成 `gleanlight-saves`。舊版本依 SPEC 不搬移。狀態結構再變動時版本要跟著升。
 - **任意製作物**：工具升級不是能交出去的物品，而且委託 3 之前唯一的配方就是澆水壺 Lv2，所以這類需求看 `state.craftedCount`（累計做過幾件），達成就算，不收走東西。
@@ -86,7 +86,9 @@ SPEC.md 沒寫清楚、開發時自行決定的事項，改動前先跟 Coral �
 - **結局**：睡覺結算後如果 `allRestored` 且沒看過，睡醒播結局（`game.cutscene`），玩家移到家門前、四位精靈畫在 `ENDING.gather`。集齊拼圖（`piecesFound`）多插 `ENDING.extra`。卡片顯示 `ENDING_CARD_MIN_SECONDS` 後才接受按鍵。按下後 `endingSeen = true` 並自動存檔。序章和結局播放中成就卡片先排隊。
 - **圖鑑**：`systems/codex.js` 把內容組成分頁，畫面在 `render/codex.js`。物品登錄看 `state.discovered`（每個邏輯步把擁有的物品加進去），所以舊存檔只會登錄目前身上有的東西。精靈喜好送過才揭露（`likesFound`）。「森林圖鑑」成就只看作物、素材、裝置與工具、精靈四頁。
 - **成就**：條件是資料（`data/achievements.js`），每 `ACHIEVEMENT_CHECK_STEPS` 步檢查一次。累計數字 `state.stats` 從第 4 週起才開始算，舊存檔從 0 開始。
-- **Esc 選單**：項目太多，改成主選單加「設定」「說明」兩個子選單（Esc 或「返回」回上一層）。說明多一頁「森林的規則」。
+- **Esc 選單**：項目太多，改成主選單加「設定」「說明」兩個子選單（Esc 或「返回」回上一層）。說明多一頁「森林的規則」。Coral 要求把匯出、匯入存檔碼移到遊戲中的存檔畫面下方（鍵盤是格子下面多一列按鈕），主選單多「返回主畫面」，回去前先自動存檔，不另外確認。
+- **捲動清單**：Coral 要求的。`render/scroll.js` 共用：內容超出才畫拉桿；拖拉桿、在清單上拖、滾輪都能捲；按下又放開沒拖動才算點選（tap），所以工作台和圖鑑的清單改成放開時才選。鍵盤移動游標時 `revealRange` 捲到看得見。
+- **點外面關閉**：Coral 要求的。工作台、圖鑑、存檔畫面點 `UI.sheet` 外面關閉；Esc 選單點選項範圍（`menuBounds`）外面等於 Esc；背包在手上沒拿東西時點背包和快捷列以外關閉。畫布外黑邊的點擊也會送進來（座標在畫面外），地面點擊會忽略它們。
 - **音訊**：全部合成（`audio.js`），不用 CC0 音檔，Coral 同意的。`initAudio` 在開始畫面第一次按鍵時呼叫；`setMood` 每步依日夜切換，淡入淡出。動作音效由 `interact` 回傳的 `sound` 決定。音量偏好存在 `gleanlight-audio`。
 - **對話頁**：對話的 `pages` 可以是字串（說話的是 `dialog.speaker`），也可以是 `{ speaker, color, voice, text }`，結局和圖鑑重看用；`speaker` 為 null 是旁白。
 - **第 4 週模擬**：白天顧三區、18:00 後顧月影谷再睡，不算換區走路：曦光林地第 10 天、漣水澤第 15 天、苔根丘第 23 天、月影谷第 30 天完全復甦，約 125 分鐘；四位精靈好感 100、四塊拼圖、圖鑑全開。

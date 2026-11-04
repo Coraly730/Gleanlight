@@ -1,9 +1,9 @@
 // 圖鑑畫面：上方分頁、左邊清單、右邊說明。
 import { COLORS, UI, VIEW_WIDTH } from '../config.js';
 import { CODEX_TABS } from '../systems/codex.js';
-import { circle } from './shapes.js';
+import { circle, roundedRect } from './shapes.js';
+import { drawScroll } from './scroll.js';
 import { diamond, inside, label, sheet, strokeRounded, wrapLines } from './ui.js';
-import { roundedRect } from './shapes.js';
 
 function tabRect(index) {
   const { x, y, width, padding } = UI.sheet;
@@ -11,23 +11,30 @@ function tabRect(index) {
   return { x: x + padding + index * tabWidth, y: y + padding + 20, width: tabWidth - 4, height: UI.codex.tabHeight };
 }
 
-function rowRect(slot) {
+// 左邊清單的範圍（不含拉桿）。
+export function codexListView() {
   const { x, y, padding } = UI.sheet;
-  const { tabHeight, listWidth, rowHeight } = UI.codex;
-  return { x: x + padding, y: y + padding + 26 + tabHeight + slot * rowHeight, width: listWidth, height: rowHeight - 2 };
+  const { tabHeight, listWidth, rowHeight, visibleRows } = UI.codex;
+  return { x: x + padding, y: y + padding + 26 + tabHeight, width: listWidth - UI.scroll.barGap - UI.scroll.barWidth - 2, height: rowHeight * visibleRows };
+}
+
+export const codexContentHeight = (count) => count * UI.codex.rowHeight;
+
+function rowRect(index, offset) {
+  const view = codexListView();
+  return { x: view.x, y: view.y + index * UI.codex.rowHeight - offset, width: view.width, height: UI.codex.rowHeight - 2 };
 }
 
 export function codexTabAt(point) {
   return CODEX_TABS.findIndex((_, index) => inside(point, tabRect(index)));
 }
 
-// 回傳點到的項目編號（含捲動），沒有時回傳 -1。
-export function codexRowAt(point, codex, count) {
-  for (let slot = 0; slot < UI.codex.visibleRows; slot++) {
-    const index = codex.scroll + slot;
-    if (index < count && inside(point, rowRect(slot))) return index;
-  }
-  return -1;
+// 回傳點到的項目編號，offset 是清單往上捲了多少；沒點到時回傳 -1。
+export function codexRowAt(point, offset, count) {
+  const view = codexListView();
+  if (!inside(point, view)) return -1;
+  const index = Math.floor((point.y - view.y + offset) / UI.codex.rowHeight);
+  return index < count ? index : -1;
 }
 
 function entryIcon(ctx, entry, cx, cy, size) {
@@ -43,7 +50,7 @@ function entryIcon(ctx, entry, cx, cy, size) {
 
 export function drawCodex(ctx, state, codex) {
   const { x, y, width, height, padding } = UI.sheet;
-  const { listWidth, visibleRows } = UI.codex;
+  const { listWidth } = UI.codex;
   sheet(ctx, '圖鑑');
   label(ctx, 'Esc／C 關閉', x + width - padding, y + padding + 2, 9, COLORS.textDim, 'right');
 
@@ -59,28 +66,25 @@ export function drawCodex(ctx, state, codex) {
   });
 
   const entries = CODEX_TABS[codex.tab].entries(state);
-  for (let slot = 0; slot < visibleRows; slot++) {
-    const index = codex.scroll + slot;
-    const entry = entries[index];
-    if (!entry) break;
-    const rect = rowRect(slot);
-    const active = index === codex.cursor;
-    roundedRect(ctx, rect.x, rect.y, rect.width, rect.height, 4, COLORS.panelLight);
-    if (active) strokeRounded(ctx, rect.x, rect.y, rect.width, rect.height, 4, COLORS.selected, 1);
-    entryIcon(ctx, entry, rect.x + 10, rect.y + rect.height / 2, 4.5);
-    label(ctx, entry.name, rect.x + 22, rect.y + rect.height / 2, 9, entry.known ? COLORS.text : COLORS.textDim);
-  }
-  if (codex.scroll > 0) label(ctx, '▲', x + padding + listWidth / 2, rowRect(0).y - 6, 7, COLORS.textDim, 'center');
-  if (codex.scroll + visibleRows < entries.length) {
-    label(ctx, '▼', x + padding + listWidth / 2, rowRect(visibleRows).y + 2, 7, COLORS.textDim, 'center');
-  }
+  const view = codexListView();
+  drawScroll(ctx, codex.scroll, view, codexContentHeight(entries.length), (_, offset) => {
+    entries.forEach((entry, index) => {
+      const rect = rowRect(index, offset);
+      if (rect.y + rect.height < view.y || rect.y > view.y + view.height) return;
+      const active = index === codex.cursor;
+      roundedRect(ctx, rect.x, rect.y, rect.width, rect.height, 4, COLORS.panelLight);
+      if (active) strokeRounded(ctx, rect.x, rect.y, rect.width, rect.height, 4, COLORS.selected, 1);
+      entryIcon(ctx, entry, rect.x + 10, rect.y + rect.height / 2, 4.5);
+      label(ctx, entry.name, rect.x + 22, rect.y + rect.height / 2, 9, entry.known ? COLORS.text : COLORS.textDim);
+    });
+  });
 
   const entry = entries[codex.cursor];
   if (!entry) return;
   const detailX = x + padding + listWidth + 16;
   const detailWidth = x + width - padding - detailX;
-  const top = rowRect(0).y;
-  roundedRect(ctx, detailX, top, detailWidth, rowRect(visibleRows - 1).y + 16 - top, 6, COLORS.panelLight);
+  const top = view.y;
+  roundedRect(ctx, detailX, top, detailWidth, view.height - 2, 6, COLORS.panelLight);
   entryIcon(ctx, entry, detailX + 22, top + 22, 10);
   label(ctx, entry.name, detailX + 40, top + 22, 14, entry.known ? COLORS.title : COLORS.textDim, 'left', 'bold');
   let lineY = top + 50;
@@ -91,5 +95,5 @@ export function drawCodex(ctx, state, codex) {
     }
     lineY += 4;
   }
-  label(ctx, '←→ 分頁　↑↓ 選擇　滑鼠也可以點', VIEW_WIDTH / 2, y + height - padding + 4, 8, COLORS.textDim, 'center');
+  label(ctx, '←→ 分頁　↑↓ 選擇　清單可以拖曳或用滾輪捲動　點外面關閉', VIEW_WIDTH / 2, y + height - padding + 4, 8, COLORS.textDim, 'center');
 }

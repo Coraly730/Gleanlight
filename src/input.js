@@ -14,6 +14,7 @@ const clicks = [];
 const releases = [];
 let hover = null;
 let mouseHeld = false;
+let wheel = 0;
 
 export function initInput(canvas, toLogical) {
   window.addEventListener('keydown', (e) => {
@@ -31,6 +32,11 @@ export function initInput(canvas, toLogical) {
     clicks.push(toLogical(e));
     mouseHeld = true;
   });
+  // 點在畫布外的黑邊也算一下點擊（座標會落在畫面範圍外），選單才能點外面關閉。存檔碼對話框裡的點擊不算。
+  window.addEventListener('mousedown', (e) => {
+    if (e.target === canvas || e.target.closest?.('dialog')) return;
+    clicks.push(toLogical(e));
+  });
   // 拖曳時滑鼠可能在畫布外放開，所以放開事件聽整個視窗。
   window.addEventListener('mouseup', (e) => {
     releases.push(toLogical(e));
@@ -38,6 +44,11 @@ export function initInput(canvas, toLogical) {
   });
   canvas.addEventListener('mousemove', (e) => { hover = toLogical(e); });
   canvas.addEventListener('mouseleave', () => { hover = null; });
+  // 滾輪捲動清單；deltaMode 為 1 時單位是行，換算成像素。
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    wheel += e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+  }, { passive: false });
 }
 
 export function clearHeld() {
@@ -52,9 +63,11 @@ export const getClicks = () => clicks;
 export const getReleases = () => releases;
 export const getHover = () => hover;
 export const isMouseHeld = () => mouseHeld;
+export const getWheel = () => wheel;
 
 export function endTick() {
   pressed.clear();
   clicks.length = 0;
   releases.length = 0;
+  wheel = 0;
 }
